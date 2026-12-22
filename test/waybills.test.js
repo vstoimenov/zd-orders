@@ -535,6 +535,25 @@ test('the sender pays the courier unless the shop chose otherwise; the window wa
   assert.equal((await waybillDefaults(q, { orderId: flat, scopeShopId: SHOP })).shippingInOrder, 0);
 });
 
+test('the receiver pays the courier: cash on delivery is the goods, whatever the quantity and whether the total includes shipping', async () => {
+  await connect({ payer: 'receiver' });
+  const cod = async (patch, source = 'convertbuilder') => {
+    const id = await addOrder(patch);
+    await q(`update zd.orders set source = $2 where id = $1::uuid`, [id, source]);
+    const d = await waybillDefaults(q, { orderId: id, scopeShopId: SHOP });
+    const f = econt();
+    await withFetch(f.impl, () => createWaybill(q, { orderId: id, scopeShopId: SHOP, input: { cod: d.cod, payer: d.payer } }));
+    const { label } = f.calls.find((c) => c.path.includes('createLabel')).body;
+    return [label.services.cdAmount, label.paymentReceiverMethod];
+  };
+  assert.deepEqual(await cod({ items: [{ name: 'A', qty: 1, price: 21 }], total: 25 }), [21, 'cash']);
+  assert.deepEqual(await cod({ items: [{ name: 'A', qty: 1, price: 21 }], total: 21 }), [21, 'cash'], 'shipping is not in the order');
+  assert.deepEqual(await cod({ items: [{ name: 'A', qty: 2, price: 21 }], total: 25 }), [21, 'cash'], 'ConvertBuilder: price is the whole line');
+  for (const source of ['woocommerce', 'api', 'manual']) {
+    assert.deepEqual(await cod({ items: [{ name: 'A', qty: 2, price: 10.5 }], total: 25 }, source), [21, 'cash'], `${source}: price is per piece`);
+  }
+});
+
 test('the shop picks how Econt pays out the cash on delivery (a template from its e-Econt profile)', async () => {
   const withPay = { profiles: [{ ...PROFILE.profiles[0], cdPayOptions: [{ num: 'CD41012', method: 'bank', IBAN: 'BG18RZBB91550123456789', bankCurrency: 'EUR' }, { num: 'CD41027', method: 'office', officeCode: '1032' }] }] };
   const f = econt({ getClientProfiles: () => reply(200, withPay) });
