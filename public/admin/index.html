@@ -1490,7 +1490,7 @@ tr.hl td{background:var(--accent-soft)}
       </div>
     </section>
     <section id="profileView" hidden>
-      <div class="pagehead"><div><h1>Профил</h1><div class="sub" id="ovSub">Общата картина на всички магазини</div></div>
+      <div class="pagehead"><div><h1>Профил</h1><div class="sub" id="ovSub">Общата картина на вашите магазини</div></div>
         <div class="ovrange" id="ovRange" role="radiogroup" aria-label="Период"><i></i><button type="button" role="radio" data-ov="7d" aria-label="Последните 7 дни">7Д</button><button type="button" role="radio" data-ov="30d" aria-label="Последните 30 дни">30Д</button><button type="button" role="radio" data-ov="90d" aria-label="Последните 90 дни">90Д</button><button type="button" role="radio" data-ov="12m" aria-label="Последните 12 месеца">12М</button></div></div>
       <div class="ovkpis" id="ovKpis" aria-label="Най-важните числа"></div>
       <div class="ovgrid">
@@ -1499,7 +1499,7 @@ tr.hl td{background:var(--accent-soft)}
           <div class="ovplot" id="ovPlot" tabindex="0" role="img" aria-label="Оборот по дни, този период срещу предния"></div></section>
         <section class="panel" aria-labelledby="ovShopsH"><div class="ovhead"><h2 id="ovShopsH">По магазини</h2><span class="muted" id="ovShopsTotal"></span></div><ul class="ovshops" id="ovShops"></ul></section>
       </div>
-      <section class="panel ovrecent" style="margin-bottom:16px"><div class="ovhead"><h2>Последни поръчки</h2><span class="muted">от всички магазини</span></div><table id="ovRecent" style="margin-top:10px"></table></section>
+      <section class="panel ovrecent" style="margin-bottom:16px"><div class="ovhead"><h2>Последни поръчки</h2><span class="muted">от вашите магазини</span></div><table id="ovRecent" style="margin-top:10px"></table></section>
       <section class="panel" id="spPanel" hidden>
         <h2 style="margin-top:0">💬 Чат за поддръжка</h2>
         <div class="muted" style="margin-bottom:10px">Асистентът отговаря на клиентите в панела. Когато не може да помогне, им показва бутон „Пиши на човек“, който отваря твоя WhatsApp с готов текст: въпроса, името и имейла на клиента.</div>
@@ -4510,7 +4510,7 @@ tr.hl td{background:var(--accent-soft)}
   }
   function renderOverview() {
     var d = ovData; if (!d) return;
-    $('ovSub').textContent = (d.shops === 1 ? 'Твоят магазин' : 'Всички ' + d.shops + ' магазина заедно') + ' · ' + OV_LONG[d.range].toLowerCase() + ' спрямо предните';
+    $('ovSub').textContent = (d.shops === 1 ? 'Твоят магазин' : 'Твоите ' + d.shops + ' магазина заедно') + ' · ' + OV_LONG[d.range].toLowerCase() + ' спрямо предните';
     $('ovKpis').innerHTML = d.kpis.map(function (k) {
       var ch = ovChange(k.value, k.previous), val = k.format === 'currency' ? ovMoney(k.value) : ovNum(k.value), good = ch.cls !== 'down';
       return '<article class="ovkpi"><div class="l">' + esc(k.label) + '</div><div class="row"><div><div class="v' + (k.unreal ? ' warn' : '') + '">' + esc(val) + '</div>' +
@@ -5177,6 +5177,13 @@ tr.hl td{background:var(--accent-soft)}
         loadClients().then(function () { var u2 = clientsData.filter(function (x) { return x.id === payUser.id; })[0]; if (u2) openPayments(u2); });
       }).catch(function (err) { $('payErr').textContent = err.message; });
   });
+  /* a client's shop, for the owner: only whether orders come in and what is connected; no sums, counts or buyers */
+  var SHOP_ACT = { day: ['ok', 'поръчки в последните 24 часа'], week: ['ok', 'поръчки тази седмица'], month: ['', 'поръчки този месец'], quiet: ['bad', 'над месец без поръчки'], none: ['', 'още няма поръчки'] };
+  var SHOP_CONN = { convertbuilder: 'ConvertBuilder', api: 'WooCommerce/API', econt: 'Еконт', speedy: 'Спиди', boxnow: 'BOX NOW', meta: 'Meta', whatsapp: 'WhatsApp', fulfilment: 'Склад' };
+  function shopActivity(sh) {
+    var a = SHOP_ACT[sh.activity] || SHOP_ACT.none, con = (sh.connected || []).map(function (p) { return SHOP_CONN[p] || p; });
+    return '<div style="margin-bottom:8px"><b>' + esc(sh.name || sh.domain) + '</b> <span class="badge ' + a[0] + '">' + a[1] + '</span><br><span class="muted">' + (con.length ? 'Свързани: ' + esc(con.join(', ')) : 'Нищо не е свързано') + '</span></div>';
+  }
   function loadClients() {
     $('cTable').innerHTML = '<tr><td class="muted">Зареждам…</td></tr>';
     return fetch(API + 'users', { credentials: 'same-origin' }).then(function (r) { if (r.status === 401) { showLogin(); throw new Error('auth'); } return r.json(); }).then(function (d) {
@@ -5201,8 +5208,8 @@ tr.hl td{background:var(--accent-soft)}
           return '<br><span class="badge">чака одобрение</span> ' + esc(sh.name || sh.domain) + ' <span class="muted">' + esc(sh.domain) + '</span> <button type="button" class="ghost" data-approve="' + esc(sh.id) + '">Одобри</button> <button type="button" class="ghost" data-reject="' + esc(sh.id) + '" title="Грешен или чужд домейн: магазинът се изтрива (само ако още няма поръчки)">Откажи</button>';
         }).join('');
         return ['<b>' + esc(u.name || '—') + '</b><br><span class="muted">' + esc(u.email) + '</span>',
-          // the client's approved shops by name (their own shops are not in the owner's shop list)
-          esc((u.shops || []).filter(function (sh) { return sh.approved; }).map(function (sh) { return sh.name || sh.domain; }).join(', ') || (pending ? '' : '—')) + pending, subCell(u.subscription), state, esc(when(u.lastLoginAt)),
+          // the client's approved shops with their activity (their own shops are not in the owner's shop list)
+          ((u.shops || []).filter(function (sh) { return sh.approved; }).map(shopActivity).join('') || (pending ? '' : '—')) + pending, subCell(u.subscription), state, esc(when(u.lastLoginAt)),
           '<button type="button" class="ghost" data-cedit="' + i + '">Магазини</button> <button type="button" class="ghost" data-clink="' + i + '">Нов линк</button> ' +
           (u.blocked ? '<span class="badge bad">🚫 блокиран</span> <button type="button" class="ghost" data-cunblock="' + i + '">Отблокирай</button>' :
             '<button type="button" class="ghost" data-cactive="' + i + '">' + (u.active ? 'Спри достъп' : 'Пусни достъп') + '</button> <button type="button" class="del" data-cblock="' + i + '">🚫 Блокирай</button>') +

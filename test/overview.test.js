@@ -47,7 +47,7 @@ test('buckets: days for a week or a month, weeks for a quarter, months for a yea
   assert.deepEqual(b.map((x) => x.orders), [0, 3, 0, 0, 0, 0, 1]);
 });
 
-test('the owner sees every shop: the three numbers against the period before, the curve, the shops and the latest orders', async () => {
+test('the owner sees every shop of their own: the three numbers against the period before, the curve, the shops and the latest orders', async () => {
   await saveCosts(q, { products: [{ name: 'Крем', unitCost: 10 }], shopId: SHOP });
   await order({ ago: 1, total: 30 }); await order({ ago: 2, total: 40 }); await order({ ago: 3, total: 20, status: 'returned' }); await order({ ago: 3, total: 99, status: 'cancelled' });
   await order({ shopId: other, ago: 2, total: 50 });
@@ -108,4 +108,26 @@ test('„Табло“ in the new look: one shop or the admin\'s own, the orders
   await post(owner, { action: 'goal', amount: 0, shop: SHOP });
   assert.equal(json(await call(owner, `/api/admin/overview?range=7d&shop=${SHOP}`)).month.goal, null, '0 removes it');
   assert.equal(json(await call(owner, '/api/admin/overview?range=7d')).month, undefined, '„Профил“ is unchanged');
+});
+
+test("a client's shop stays the client's: the owner sees none of its money, orders or buyers, only whether it is active", async () => {
+  await q(`update zd.shops set by_client = true where id = $1::uuid`, [other]);
+  await order({ ago: 1, total: 30 }); const theirs = await order({ shopId: other, ago: 3, total: 987.65 });
+  await createClient(q, { email: 'c@x.bg', name: 'К', shopIds: [other] });
+  await q(`insert into zd.integrations (shop_id, provider, config, secret_enc) values ($1::uuid, 'econt', '{"user":"tainoime"}', 'x'), ($1::uuid, 'speedy', '{}', null)`, [other]);
+  const own = json(await call(owner, '/api/admin/overview?range=30d'));
+  assert.equal(own.shops, 1); assert.equal(own.kpis[0].value, 30);
+  assert.ok(own.byShop.every((s) => s.id === SHOP) && own.recent.every((r) => r.shopId === SHOP));
+  // asked for by its id: refused, or the owner's own shop is shown instead
+  for (const path of ['overview?range=30d', 'stats?', 'orders?', 'orders?format=csv', 'orders?slip=all', 'customers?', 'costs?', 'inventory?', 'integrations?', 'abandoned?', 'waybills?', 'campaigns?', 'advisor?', 'onboarding?', `orders?id=${theirs.id}`, `orders?slip=${theirs.id}`]) {
+    const body = String((await call(owner, `/api/admin/${path}&shop=${other}`)).body || '');
+    assert.ok(!/987[.,]65|vtori|Втори|tainoime/.test(body) && !body.includes(other), path);
+  }
+  const res = fakeRes(); await router({ method: 'PATCH', url: '/api/admin/shops', headers: { cookie: owner }, body: JSON.stringify({ id: other, hidden: true }), socket: {} }, res);
+  assert.equal(res.statusCode, 400);
+  const users = await call(owner, '/api/admin/users');
+  const [shop] = json(users).users[0].shops;
+  assert.deepEqual(Object.keys(shop).sort(), ['activity', 'approved', 'byClient', 'connected', 'domain', 'id', 'name'], 'nothing else about the shop');
+  assert.equal(shop.activity, 'week'); assert.deepEqual(shop.connected, ['econt']);
+  assert.ok(!/987|Мария|tainoime/.test(users.body));
 });
